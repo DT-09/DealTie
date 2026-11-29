@@ -165,3 +165,30 @@ class ReconcileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_percent_suffix_must_match_declared_unit(self):
+        result = reconcile([
+            self.row("CIM", "38.2%", unit="USD m"),
+            self.row("QoE", "38.20%", unit="USD m"),
+        ])
+        self.assertEqual(result[0]["status"], "MISSING_OR_NON_NUMERIC")
+
+    def test_multiple_suffix_must_match_declared_unit(self):
+        result = reconcile([
+            self.row("CIM", "4.2x", unit="USD m"),
+            self.row("QoE", "4.20x", unit="USD m"),
+        ])
+        self.assertEqual(result[0]["status"], "MISSING_OR_NON_NUMERIC")
+
+    def test_explicit_percent_and_multiple_units_remain_supported(self):
+        percent = reconcile([
+            self.row("CIM", "38.2%", unit="%"),
+            self.row("QoE", "38.20%", unit="%"),
+        ])
+        multiple = reconcile([
+            self.row("CIM", "4.2x", unit="x"),
+            self.row("QoE", "4.20x", unit="x"),
+        ])
+        self.assertEqual(percent[0]["status"], "TIED")
+        self.assertEqual(multiple[0]["status"], "TIED")
