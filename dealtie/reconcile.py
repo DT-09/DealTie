@@ -25,12 +25,14 @@ def _label(value):
     return " ".join(unicodedata.normalize("NFKC", str(value or "")).split())
 
 
-def _num(value):
+def _num(value, unit=""):
     """Parse a plain financial number without guessing currency or scale.
 
     Currency symbols are deliberately rejected: currency belongs in the
-    explicit unit field. Commas are accepted only as valid thousands
-    separators, so malformed values are never reinterpreted.
+    explicit unit field. Percent and multiple suffixes are accepted only
+    when the declared unit explicitly agrees with the suffix. Commas are
+    accepted only as valid thousands separators, so malformed values are
+    never reinterpreted.
     """
     if value is None:
         return None
@@ -44,8 +46,22 @@ def _num(value):
         if not raw or raw.startswith(("+", "-")):
             return None
 
-    if raw.endswith(("%", "x", "X")):
+    suffix = None
+    if raw.endswith("%"):
+        suffix = "percent"
         raw = raw[:-1].strip()
+    elif raw.endswith(("x", "X")):
+        suffix = "multiple"
+        raw = raw[:-1].strip()
+
+    if suffix:
+        normalized_unit = unicodedata.normalize("NFKC", str(unit or "")).strip().casefold()
+        compatible_units = {
+            "percent": {"%", "percent", "percentage"},
+            "multiple": {"x", "multiple", "times"},
+        }
+        if normalized_unit not in compatible_units[suffix]:
+            return None
 
     if not _NUMBER.fullmatch(raw):
         return None
@@ -108,7 +124,7 @@ def reconcile(observations, tolerance=Decimal("0.01")):
             for r in rows if r["source_ref"]
         ]
         duplicate_sources = len(source_keys) != len(set(source_keys))
-        values = [_num(r.get("value")) for r in rows]
+        values = [_num(r.get("value"), r["unit"]) for r in rows]
         numeric_values = [v for v in values if v is not None]
 
         if duplicate_sources:
@@ -125,7 +141,7 @@ def reconcile(observations, tolerance=Decimal("0.01")):
             explanation = "Sources use different units; no conversion was attempted."
         elif len(numeric_values) != len(rows):
             status = "MISSING_OR_NON_NUMERIC"
-            explanation = "At least one value is blank, malformed or non-numeric."
+            explanation = "At least one value is blank, malformed, non-numeric or has a suffix inconsistent with its declared unit."
         elif max(numeric_values) - min(numeric_values) > tolerance:
             status = "VALUE_MISMATCH"
             explanation = f"Observed spread: {max(numeric_values) - min(numeric_values)} {rows[0]['unit']}."
